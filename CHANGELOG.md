@@ -4,6 +4,11 @@ All crates share the workspace version. See [the versioning policy](docs/version
 
 ## Unreleased
 
+### craft-odf: a header no longer pushes the text further down with each save
+
+- A header or footer with spacing below or above it that is not dynamic was written with that spacing counted twice, so
+  the body text moved each time the page was written from the model.
+
 ### craft-ui-patterns: Save for Web puts its settings below the previews in a small window
 
 - In a narrow window the settings column left the preview panes a strip too small to use, and the panes began below the

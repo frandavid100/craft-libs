@@ -160,6 +160,10 @@ fn a_headers_spacing_stays_below_content_taller_than_it() {
     assert!(crate::text::tests::entry(&saved, "styles.xml").contains(r#"style:dynamic-spacing="false""#));
     let back = import(&saved).unwrap().last_section;
     assert!(near(back.header_gap, cm(0.25)) && near(back.footer_gap, cm(0.5)) && near(back.margin_top, s.margin_top), "{back:?}");
+    // And when the page is written from the model: the text doesn't move down with each save.
+    let again = import(&crate::text::tests::export_model(&d).unwrap()).unwrap().last_section;
+    assert!(near(again.margin_top, s.margin_top) && near(again.margin_bottom, s.margin_bottom), "{again:?}");
+    assert!(near(again.header_gap, s.header_gap) && near(again.footer_gap, s.footer_gap), "{again:?}");
     let dynamic = styles_with_header(hf).replace(r#"fo:margin-bottom="0.25cm""#, r#"fo:margin-bottom="0.25cm" style:dynamic-spacing="true""#);
     let s = import(&crate::text::tests::package(&content, Some(&dynamic))).unwrap().last_section;
     assert_eq!((s.header_gap, near(s.footer_gap, cm(0.5))), (0.0, true));
