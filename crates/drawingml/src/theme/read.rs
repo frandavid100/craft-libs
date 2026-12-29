@@ -39,6 +39,12 @@ pub fn read_theme(src: &mut dyn Source, root: &El) -> Theme {
                 let rgb = match c.base {
                     ColorBase::Rgb { rgb } => rgb,
                     ColorBase::System { name, last } => {
+                        // `lastClr` is the colour on the computer that saved the file; the slide shows
+                        // the reader's. Windows are white with black text everywhere we draw.
+                        let last = match name.as_str() {
+                            "window" | "windowText" => crate::color::system(&name).unwrap_or(last),
+                            _ => last,
+                        };
                         t.sys_colors.push(SysColor { slot, name, last });
                         last
                     }

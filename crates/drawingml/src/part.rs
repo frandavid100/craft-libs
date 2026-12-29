@@ -306,6 +306,16 @@ mod tests {
         assert!(xml.contains(r#"<a:latin typeface="Calibri Light" panose="020F0302020204030204""#), "the unchanged major font keeps it: {xml}");
     }
 
+    /// A file saved where windows were cyan is white on any other computer.
+    #[test]
+    fn a_window_slot_is_the_window_colour_here_not_the_last_computers() {
+        let xml = THEME_FILE.replace(r#"val="window" lastClr="FFFFFF""#, r#"val="window" lastClr="B3FFFF""#);
+        let t = crate::theme::read_theme(&mut Part::new(), &parse(xml.as_bytes()).unwrap());
+        assert_eq!(t.colors.get(SchemeSlot::Lt1), crate::color::Rgba::WHITE);
+        let (back, _) = theme_round_trip(&t);
+        assert!(back.contains(r#"<a:lt1><a:sysClr val="window""#), "{back}");
+    }
+
     #[test]
     fn system_colour_without_last_clr_gets_it_and_an_unknown_name_becomes_srgb() {
         let file = THEME_FILE
