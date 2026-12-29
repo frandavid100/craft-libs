@@ -515,3 +515,30 @@ fn a_link_to_a_bare_fragment_stays_an_internal_fragment_and_a_web_link_stays_ext
     assert!(links.contains(&("#_ftn1", false)), "{links:?}");
     assert!(links.contains(&("https://example.com/", true)), "{links:?}");
 }
+
+/// A diagram's drawing is written by a way of its own, which left out where the text sits.
+#[test]
+fn centred_text_in_a_diagram_stays_centred() {
+    let mut p = deck();
+    let place = Xfrm::new(10.0, 10.0, 200.0, 100.0);
+    let at = Some(place);
+    let text = |t: &str, anchor| {
+        let mut b = TextBody::from_text(t);
+        b.body.anchor = anchor;
+        Some(b)
+    };
+    let top = Some(craft_pptx::text::Anchor::Top);
+    let children = vec![
+        Shape { id: ShapeId(p.alloc_id().unwrap()), xfrm: at, text: text("Centred", None), ..Default::default() },
+        Shape { id: ShapeId(p.alloc_id().unwrap()), xfrm: at, text: text("At the top", top), ..Default::default() },
+    ];
+    let kind = ShapeKind::Group { children, child: place };
+    // Inserted in the content placeholder, as from its icon.
+    let ph = Some(craft_pptx::Placeholder { idx: 1, kind: craft_pptx::PhType::Obj, ..Default::default() });
+    add(&mut p, Shape { xfrm: at, kind, ph, diagram: Some(Default::default()), ..Default::default() });
+    let pptx = common::export(&p);
+    assert!(part(&pptx, "ppt/diagrams/drawing1.xml").contains("anchor=\"ctr\""));
+    let s = common::import(&pptx).slides[0].shapes[0].clone();
+    let anchors: Vec<_> = s.children().iter().map(|c| c.text.as_ref().unwrap().body.anchor).collect();
+    assert_eq!(anchors, [None, top]);
+}
