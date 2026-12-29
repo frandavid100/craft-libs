@@ -88,6 +88,8 @@ pub struct Exp<'a> {
     /// The ids in `table_styles`, for checking membership without a scan.
     pub table_style_set: std::collections::HashSet<String>,
     placeholder: Option<String>,
+    /// Parts of unmodelled objects whose own relationships are written.
+    sub_rels_done: std::collections::HashSet<MediaId>,
 }
 
 /// A part being written: its name and relationships.
@@ -230,6 +232,44 @@ impl<'a> Exp<'a> {
         }
         let part = self.media_part(id)?;
         Some(o.rels.add(kind, &craft_opc::relative(&o.name, &part), false))
+    }
+    /// Writes the relationships of the parts an unmodelled object brought along: the entries whose
+    /// id is a part's own, a `/` and the id that part uses (see the reader's `opaque_part`).
+    fn sub_rels(&mut self, parts: &[(String, String, MediaId)]) {
+        let held: HashMap<&str, MediaId> = parts.iter().map(|(id, _, m)| (id.as_str(), *m)).collect();
+        let mut by_part: Vec<(MediaId, RelsOut)> = Vec::new();
+        for (id, kind, m) in parts {
+            let Some((holder, own)) = id.rsplit_once('/') else { continue };
+            let Some(&holder) = held.get(holder) else { continue };
+            // Objects that share a part share its relationships.
+            if self.sub_rels_done.contains(&holder) {
+                continue;
+            }
+            let Some(from) = self.media_part(holder) else { continue };
+            let Some(item) = self.media(*m) else { continue };
+            let (target, external) = match &item.link {
+                Some(l) if item.data.is_empty() => (l.clone(), true),
+                _ => match self.media_part(*m) {
+                    Some(p) => (craft_opc::relative(&from, &p), false),
+                    None => continue,
+                },
+            };
+            let rel = craft_opc::RelOut { id: own.to_string(), ty: kind.clone(), target, external };
+            match by_part.iter_mut().find(|(h, _)| *h == holder) {
+                Some((_, rels)) => rels.items.push(rel),
+                None => {
+                    let mut rels = RelsOut::default();
+                    rels.items.push(rel);
+                    by_part.push((holder, rels));
+                }
+            }
+        }
+        for (holder, rels) in by_part {
+            if let Some(name) = self.media_part(holder) {
+                self.pkg.rels(&name, &rels);
+                self.sub_rels_done.insert(holder);
+            }
+        }
     }
     /// A tiny transparent PNG for pictures whose image is missing.
     pub fn placeholder_rel(&mut self, o: &mut Out) -> String {
@@ -589,6 +629,7 @@ pub fn export(p: &Presentation, defaults: &dyn Defaults, main_ct: &str, comment_
         table_styles: vec![],
         table_style_set: Default::default(),
         placeholder: None,
+        sub_rels_done: Default::default(),
     };
     for (i, s) in p.slides.iter().enumerate() {
         x.slide_parts.insert(s.id, format!("ppt/slides/slide{}.xml", i + 1));

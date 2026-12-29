@@ -502,24 +502,47 @@ fn frame(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, e: &El, depth: usize) -> S
     } else {
         uri.rsplit('/').next().unwrap_or("Object").to_string()
     };
-    // Keep the parts it points to so a save writes it back whole. A part with relationships
-    // of its own, or an external link, can't be carried: the save then falls back to the preview.
-    let parts = xmlx::rel_refs(e)
-        .into_iter()
-        .map(|id| {
-            let rel = part.rels.by_id(&id).filter(|r| !r.external)?;
-            let pkg = imp.pkg;
-            if *imp.has_rels.entry(craft_opc::normalize(&rel.target)).or_insert_with(|| !pkg.rels(&rel.target).list.is_empty()) {
-                return None;
-            }
-            let (kind, target) = (rel.ty.clone(), rel.target.clone());
-            let media = if rel.kind() == "diagramData" { diagram_data(imp, &target) } else { imp.media_for(&target) };
-            Some((id, kind, media?))
-        })
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default();
+    // Keep the parts it points to so a save writes it back whole, with the parts those point to
+    // (a diagram's pictures) and external links (a linked workbook). When one can't be carried,
+    // the save falls back to the preview.
+    let mut parts = Vec::new();
+    let whole = xmlx::rel_refs(e).into_iter().all(|id| part.rels.by_id(&id).is_some_and(|rel| opaque_part(imp, rel, id, 0, &mut parts)));
+    if !whole {
+        parts.clear();
+    }
     s.kind = ShapeKind::Opaque { xml: part.keep(e), preview, label, parts };
     s
+}
+
+/// Parts and links one unmodelled object may bring along.
+const MAX_OPAQUE_PARTS: usize = 256;
+
+/// Adds the part (or external link) `rel` names to `parts` under `id`, then what that part points
+/// at, each under its holder's id, a `/` and its own: `rId3/rId1` is `rId1` of the part the object
+/// calls `rId3`. `false` when it can't be carried.
+fn opaque_part(imp: &mut Imp, rel: &craft_opc::Rel, id: String, depth: usize, parts: &mut Vec<(String, String, crate::MediaId)>) -> bool {
+    if depth > 4 || parts.len() >= MAX_OPAQUE_PARTS {
+        return false;
+    }
+    let kind = rel.ty.clone();
+    if rel.external {
+        let m = imp.media_link(&rel.target_raw);
+        parts.push((id, kind, m));
+        return true;
+    }
+    // Slides, layouts and the like are written by the writer, never carried as an object's part.
+    if matches!(rel.kind(), "slide" | "slideLayout" | "slideMaster" | "notesSlide" | "theme" | "vmlDrawing") {
+        return false;
+    }
+    let target = rel.target.clone();
+    let media = if rel.kind() == "diagramData" { diagram_data(imp, &target) } else { imp.media_for(&target) };
+    let Some(media) = media else { return false };
+    parts.push((id.clone(), kind, media));
+    let pkg = imp.pkg;
+    if !*imp.has_rels.entry(craft_opc::normalize(&target)).or_insert_with(|| !pkg.rels(&target).list.is_empty()) {
+        return true;
+    }
+    pkg.rels(&target).list.iter().all(|r| opaque_part(imp, r, format!("{id}/{}", r.id), depth + 1, parts))
 }
 
 /// The preview picture of an old-style embedded object (`p:oleObj spid` with no `p:pic`): the

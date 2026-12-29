@@ -913,6 +913,7 @@ fn opaque(
             })
             .collect::<Option<std::collections::HashMap<_, _>>>()
         {
+            x.sub_rels(parts);
             let mut root = doc.root;
             set_rel_ids(&mut root, &ids, 0);
             ole_fallback(&mut root, x, o, preview);
