@@ -85,13 +85,22 @@ fn behind(out: &[u8], kind: &str) -> Vec<u8> {
 }
 
 #[test]
-fn a_new_title_keeps_the_workbook_and_its_ranges() {
+fn an_unchanged_chart_keeps_its_own_theme() {
+    let out = export(&chart_deck());
+    assert_eq!(behind(&out, "themeOverride"), b"<a:themeOverride/>");
+    assert_eq!(behind(&out, "package"), b"the workbook");
+}
+
+#[test]
+fn a_new_title_keeps_the_workbook_its_ranges_and_the_colours() {
     let mut p = chart_deck();
     edit(&mut p, |c| c.title = Some("New".into()));
     let out = export(&p);
     let xml = part(&out, "ppt/charts/chart1.xml");
     assert!(xml.contains("New") && xml.contains("Data!$C$5:$C$6") && xml.contains("Data!$B$5:$B$6"), "{xml}");
+    assert!(xml.contains("clrMapOvr") && xml.contains("externalData"), "{xml}");
     assert_eq!(behind(&out, "package"), b"the workbook");
+    assert_eq!(behind(&out, "themeOverride"), b"<a:themeOverride/>");
 }
 
 #[test]
@@ -110,6 +119,21 @@ fn new_numbers_get_a_workbook_that_holds_them() {
     // The next save finds the chart as it left it.
     let again = export(&import(&out));
     assert_eq!(behind(&again, "package"), book);
+}
+
+/// The application may forget the part the chart was read from when it edits it.
+#[test]
+fn a_chart_edited_without_its_original_part_keeps_its_colours_and_editable_data() {
+    let mut p = chart_deck();
+    edit(&mut p, |c| {
+        c.title = Some("New".into());
+        c.raw = None;
+    });
+    let out = export(&p);
+    let xml = part(&out, "ppt/charts/chart1.xml");
+    assert!(xml.contains("clrMapOvr") && xml.contains("Sheet1!$B$2:$B$3"), "{xml}");
+    assert_eq!(behind(&out, "themeOverride"), b"<a:themeOverride/>");
+    assert!(part(&behind(&out, "package"), "xl/worksheets/sheet1.xml").contains("North"));
 }
 
 /// Bubble series have columns of their own for x, y and size, so none overwrites another's.

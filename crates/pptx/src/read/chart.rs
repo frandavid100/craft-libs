@@ -3,11 +3,11 @@
 
 use craft_drawingml::chart::chartex::read_chartex_xml;
 use craft_drawingml::chart::read::{MAX_CHART_DECODE_BYTES, point_count, read_chart_xml};
-use craft_drawingml::chart::write::sidecar_part;
 
 pub(crate) use craft_drawingml::chart::read::MAX_PRESENTATION_CHART_POINTS;
 
 use crate::chart::Chart;
+use crate::write::chart::kept_part;
 
 /// The chart a graphic frame points at. A chart that would cross the presentation's point or
 /// decode limits is not modelled: it is kept as its original part with the relationships it
@@ -130,7 +130,7 @@ fn copy_part(
     if let Some(ok) = seen.get(&key) {
         return *ok;
     }
-    if !sidecar_part(part) {
+    if !kept_part(part) {
         log::warn!("pptx: chart relationship target {part} is not kept");
         seen.insert(key, false);
         return false;
@@ -141,7 +141,7 @@ fn copy_part(
         return false;
     };
     let name = pkg.original_name(part).unwrap_or(part).trim_start_matches('/').to_string();
-    if !sidecar_part(&name) {
+    if !kept_part(&name) {
         log::warn!("pptx: chart part name {name} is not kept");
         seen.insert(key, false);
         return false;
@@ -157,7 +157,7 @@ fn copy_part(
     out.push(ChartPart { name, content_type, bytes: stored_bytes, native_entry: None });
     seen.insert(key, true);
     let rels_name = craft_opc::rels_path(part);
-    if sidecar_part(&rels_name)
+    if kept_part(&rels_name)
         && seen.get(&craft_opc::normalize(&rels_name)).is_none()
         && let Some(rels_bytes) = pkg.get(&rels_name)
     {

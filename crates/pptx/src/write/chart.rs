@@ -16,7 +16,7 @@ use crate::chart::{Chart, ChartPart, ChartRel};
 fn kept_name(original: &str, n: u32) -> String {
     let norm = craft_opc::normalize(original);
     let area = norm.split('/').nth(1).unwrap_or("embeddings");
-    let area = if matches!(area, "embeddings" | "charts" | "drawings" | "media") { area } else { "embeddings" };
+    let area = if matches!(area, "embeddings" | "charts" | "drawings" | "media" | "theme") { area } else { "embeddings" };
     let file = craft_opc::file_of(&norm);
     let ext = file
         .rsplit_once('.')
@@ -93,11 +93,19 @@ pub fn write_kept(pkg: &mut craft_opc::PackageOut, chart_name: &str, c: &Chart, 
 
 /// A kept part to write itself (relationships parts are rewritten from the relationships).
 fn kept_payload(name: &str) -> bool {
-    !name.to_ascii_lowercase().ends_with(".rels") && sidecar_part(name)
+    !name.to_ascii_lowercase().ends_with(".rels") && kept_part(name)
+}
+
+/// A part a chart carries along: a sidecar part, or the theme its own colours come from
+/// (`ppt/theme/themeOverrideN.xml`), without which its theme colours turn into the slide's.
+pub fn kept_part(name: &str) -> bool {
+    let n = craft_opc::normalize(name);
+    let theme = n.strip_prefix("ppt/theme/").map(|f| f.strip_prefix("_rels/").and_then(|f| f.strip_suffix(".rels")).unwrap_or(f));
+    sidecar_part(name) || theme.is_some_and(|f| f.starts_with("themeoverride") && f.ends_with(".xml") && !f.contains('/'))
 }
 
 /// A chart written from the model because something in it changed, with what the model does not
-/// hold: its workbook and drawn-over shapes. The workbook is the file's while
+/// hold: the colour map and theme of its own, and its workbook. The workbook is the file's while
 /// the data is what the file had; else it is a new one with the chart's data. Returns the chart
 /// part and a chart whose `kept` is what to write beside it.
 pub fn edited_chart(c: &Chart) -> Option<(Vec<u8>, Chart)> {
@@ -141,6 +149,18 @@ pub fn edited_chart(c: &Chart) -> Option<(Vec<u8>, Chart)> {
 
     let (xml, _) = chart_xml(&out);
     let mut xml = String::from_utf8(xml).ok()?;
+    let own_theme = out.kept.rels.iter().any(|r| r.rel_type.ends_with("/themeOverride") && kept_id(&r.id));
+    let map = match child("clrMapOvr") {
+        Some(map) => Some(xmlx::keep_xml(map, &root.as_ref().map(xmlx::ns_decls).unwrap_or_default())),
+        // An application that dropped the original part: the map PowerPoint gives a chart's theme.
+        None if own_theme && root.is_none() => Some(PLAIN_MAP.to_string()),
+        None => None,
+    };
+    if let Some(map) = map {
+        // `c:clrMapOvr` follows `c:style`.
+        let at = xml.find("<c:style ").and_then(|i| xml[i..].find("/>").map(|j| i + j + 2))?;
+        xml.insert_str(at, &map);
+    }
     let mut tail = String::new();
     if let Some(id) = data_id {
         let id = craft_xml::esc_attr(&id);
@@ -154,6 +174,9 @@ pub fn edited_chart(c: &Chart) -> Option<(Vec<u8>, Chart)> {
     xml.insert_str(end, &tail);
     Some((xml.into_bytes(), out))
 }
+
+/// Each colour name on the theme colour it stands for.
+const PLAIN_MAP: &str = r#"<c:clrMapOvr bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>"#;
 
 fn kept_has(c: &Chart, part: &str) -> bool {
     let n = craft_opc::normalize(part);
