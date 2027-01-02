@@ -480,8 +480,12 @@ fn apply_one(color: Rgba, transform: ColorTransform) -> Rgba {
             Rgba::from_hsl(hue, saturation, lightness + pct(value), color.a)
         }
         ColorTransform::SatMod(value) => {
-            let (hue, saturation, lightness) = color.to_hsl();
-            Rgba::from_hsl(hue, saturation * pct(value), lightness, color.a)
+            // Each channel moves away from the lightness, or towards it. Office does not stop at
+            // full saturation: the channels go on and are cut at their own ends, which makes the
+            // colour lighter and turns its hue.
+            let (_, _, lightness) = color.to_hsl();
+            let channel = |v: u8| lightness + (f64::from(v) / 255.0 - lightness) * pct(value).max(0.0);
+            Rgba::from_f64(channel(color.r), channel(color.g), channel(color.b), f64::from(color.a) / 255.0)
         }
         ColorTransform::SatOff(value) => {
             let (hue, saturation, lightness) = color.to_hsl();
@@ -994,6 +998,20 @@ pub fn is_system_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saturation_goes_on_past_full() {
+        let close = |c: Rgba, want: [u8; 3]| [c.r, c.g, c.b].iter().zip(want).all(|(v, w)| v.abs_diff(w) <= 2);
+        // The dark ends of two backgrounds, as PowerPoint shows them.
+        let sea = apply(Rgba::rgb(0x04, 0x61, 0x7B), &[ColorTransform::Shade(15000), ColorTransform::SatMod(320_000)]);
+        assert!(close(sea, [0, 63, 100]), "{sea:?}");
+        let blue = apply(Rgba::rgb(0x1F, 0x49, 0x7D), &[ColorTransform::Shade(20000), ColorTransform::SatMod(255_000)]);
+        assert!(close(blue, [0, 26, 94]), "{blue:?}");
+        // A grey has none to add, and taking it all away leaves one.
+        assert_eq!(apply(Rgba::rgb(90, 90, 90), &[ColorTransform::SatMod(300_000)]), Rgba::rgb(90, 90, 90));
+        let grey = apply(Rgba::rgb(200, 40, 90), &[ColorTransform::SatMod(0)]);
+        assert!(grey.r == grey.g && grey.g == grey.b, "{grey:?}");
+    }
 
     #[test]
     fn preset_colours_in_any_case_and_their_dk_lt_spellings() {
